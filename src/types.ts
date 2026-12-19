@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS = {
   convertHeadingsToChapter: true,
   maxChapterHeadingLevel: 2,
   deeperHeadingMode: "bold",
-  hrMode: "newpage",
+  hrMode: "scene-break",
   customSceneBreak: "　　＊　　＊　　＊",
   convertRuby: true,
   convertLinks: true,

@@ -15,7 +15,6 @@ try {
   esbuild = require("/app/node_modules/esbuild");
 }
 
-// Compile converter.ts in-memory so tests run against exact TypeScript source
 const converterBundle = esbuild.buildSync({
   entryPoints: [path.join(projectRoot, "src/converter.ts")],
   bundle: true,
@@ -70,7 +69,7 @@ test("converts Obsidian highlights (==text==) and 《《text》》 to Pixiv emph
   assert.equal(res.stats.emphasisCount, 2);
 });
 
-test("converts headings, YAML frontmatter, horizontal rules, and comments properly", () => {
+test("defaults horizontal rules (---) to scene break 　　＊　　＊　　＊ while converting <!-- newpage --> to [newpage]", () => {
   const md = `---
 title: 星海迷航
 tags: [pixiv, novel]
@@ -96,13 +95,20 @@ tags: [pixiv, novel]
 
 [b:小节一：启程]
 
-[newpage]
+　　＊　　＊　　＊
 
 [newpage]
 第二页正文。`,
   );
   assert.equal(res.stats.chapterCount, 1);
-  assert.equal(res.stats.newpageCount, 2);
+  assert.equal(res.stats.newpageCount, 1);
+});
+
+test("supports opt-in hrMode='newpage' when user explicitly wants --- converted to [newpage]", () => {
+  const md = "上页结尾。\n\n---\n\n下页开头。";
+  const res = convertMarkdownToPixiv(md, { hrMode: "newpage" });
+  assert.equal(res.text, "上页结尾。\n\n[newpage]\n\n下页开头。");
+  assert.equal(res.stats.newpageCount, 1);
 });
 
 test("converts ruby annotations (<ruby> and ｜漢字《かんじ》), Pixiv images, page jumps, and unwraps Obsidian WikiLinks", () => {
@@ -135,6 +141,7 @@ test("conversion is strictly idempotent when run multiple times on already-conve
 她轻声说：*对不起*，我 **绝不** 后悔，这是 ==约定==。
 [[rb:pixiv > ピクシブ]] [[jumpuri:作品页 > https://www.pixiv.net/novel/show.php?id=1_2_3]]
 ---
+%%newpage%%
 ![pixiv](11223344)`;
 
   const once = convertMarkdownToPixiv(md);
@@ -142,20 +149,20 @@ test("conversion is strictly idempotent when run multiple times on already-conve
   assert.equal(twice.text, once.text);
 });
 
-test("supports Chinese paragraph full-width indentation while skipping Pixiv structural tags", () => {
-  const md = `# 第一章\n第一段话。\n　　已经缩进的第二段。\n---\n![pixiv](123456)`;
+test("supports Chinese paragraph full-width indentation while skipping scene breaks and Pixiv structural tags", () => {
+  const md = `# 第一章\n第一段话。\n　　已经缩进的第二段。\n---\n%%newpage%%\n![pixiv](123456)`;
   const res = convertMarkdownToPixiv(md, {
     autoIndentChineseParagraphs: true,
     blankLineMode: "collapse",
   });
   assert.equal(
     res.text,
-    `[chapter:第一章]\n　　第一段话。\n　　已经缩进的第二段。\n[newpage]\n[pixivimage:123456]`,
+    `[chapter:第一章]\n　　第一段话。\n　　已经缩进的第二段。\n　　＊　　＊　　＊\n[newpage]\n[pixivimage:123456]`,
   );
   assert.equal(computePlainCharacterCount("[b:你好][i:世界][newpage]"), 4);
 });
 
-test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and registers all commands", async () => {
+test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses scene-break by default", async () => {
   const registeredCommands = [];
   let ribbonRegistered = false;
   let settingTabRegistered = false;
@@ -254,7 +261,7 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and regi
   const instance = new PluginClass(mockApp, {
     id: "pixiv-novel-formatter",
     name: "Pixiv Novel Formatter",
-    version: "1.0.0",
+    version: "1.0.1",
   });
   await instance.onload();
 
@@ -262,12 +269,14 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and regi
   assert.equal(settingTabRegistered, true);
   assert.equal(editorMenuRegistered, true);
   assert.equal(registeredCommands.length, 5);
-  assert.equal(instance.settings.emphasisMarkChar, "﹅");
+  assert.equal(instance.settings.hrMode, "scene-break");
 
-  // Simulate invoking "copy-note-as-pixiv" command on an editor
   const copyCmd = registeredCommands.find((c) => c.id === "copy-note-as-pixiv");
   await copyCmd.editorCallback({
-    getValue: () => "**粗体** 与 *斜体* 与 ==着重==",
+    getValue: () => "**粗体** 与 *斜体* 与 ==着重==\n\n---\n\n下一幕",
   });
-  assert.equal(clipboardContent, "[b:粗体] 与 [i:斜体] 与 [[emphasismark:着重>﹅]]");
+  assert.equal(
+    clipboardContent,
+    "[b:粗体] 与 [i:斜体] 与 [[emphasismark:着重>﹅]]\n\n　　＊　　＊　　＊\n\n下一幕",
+  );
 });

@@ -130,11 +130,13 @@ export class PixivSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("分割线（--- / ***）转换方式")
-      .setDesc("可将 Markdown 分割线转为 Pixiv 换页标签 [newpage] 或自定义场景分隔符。")
+      .setDesc(
+        "默认转为场景分隔符（　　＊　　＊　　＊），避免把日常场景切换误切成硬翻页；需要硬翻页时可写 <!-- newpage --> 或 %%newpage%%，也可在此切换为 [newpage]。",
+      )
       .addDropdown((dropdown) =>
         dropdown
+          .addOption("scene-break", "转为自定义场景分隔符（默认）")
           .addOption("newpage", "转为 Pixiv 分页标签 [newpage]")
-          .addOption("scene-break", "转为自定义场景分隔符")
           .addOption("keep", "保留原分割线")
           .setValue(this.plugin.settings.hrMode)
           .onChange(async (value) => {
@@ -146,7 +148,7 @@ export class PixivSettingTab extends PluginSettingTab {
     if (this.plugin.settings.hrMode === "scene-break") {
       new Setting(containerEl)
         .setName("自定义场景分隔符")
-        .setDesc("当分割线选为“场景分隔符”时输出的文本（你仍可用 <!-- newpage --> 手动强制分页）。")
+        .setDesc("当分割线选为“场景分隔符”时输出的文本（你仍可用 <!-- newpage --> 或 %%newpage%% 手动强制分页）。")
         .addText((text) =>
           text
             .setPlaceholder("　　＊　　＊　　＊")
@@ -188,7 +190,7 @@ export class PixivSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("移除顶部 YAML Frontmatter 属性区")
-      .setDesc("自动剔除笔记开头的 --- 属性元数据，防止误转为 [newpage] 或混入正文。")
+      .setDesc("自动剔除笔记开头的 --- 属性元数据，防止误转为分割线或混入正文。")
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.stripFrontmatter).onChange(async (value) => {
           await this.plugin.updateSettings({ stripFrontmatter: value });
@@ -197,7 +199,7 @@ export class PixivSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("移除 Obsidian 批注（%%...%% 与 <!--...-->）")
-      .setDesc("自动清理草稿里的大纲备忘与隐藏注释（注：<!-- newpage --> 会专门识别为 [newpage]）。")
+      .setDesc("自动清理草稿里的大纲备忘与隐藏注释（注：<!-- newpage --> 与 %%newpage%% 会专门识别为 [newpage]）。")
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.stripComments).onChange(async (value) => {
           await this.plugin.updateSettings({ stripComments: value });
@@ -246,7 +248,7 @@ export class PixivSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("正文段首自动添加全角双空格缩进（　　）")
-      .setDesc("开启后会为未缩进的正文自然段补齐两个全角空格，自动跳过 [chapter:]、[newpage] 等标签行。")
+      .setDesc("开启后会为未缩进的正文自然段补齐两个全角空格，自动跳过 [chapter:]、[newpage] 与场景分隔符。")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.autoIndentChineseParagraphs)
