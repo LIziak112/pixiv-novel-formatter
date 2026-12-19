@@ -1,0 +1,9 @@
+{
+  "id": "pixiv-novel-formatter",
+  "name": "Pixiv Novel Formatter",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "将 Markdown 小说稿（斜体、加粗、着重号、章节标题、分页、注音、超链接等）一键转换为 Pixiv 小说官方特殊标签语法。",
+  "author": "Obsidian Pixiv Novel Author",
+  "isDesktopOnly": false
+}

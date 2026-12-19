@@ -1,0 +1,25 @@
+{
+  "name": "obsidian-pixiv-novel-formatter",
+  "version": "1.0.0",
+  "description": "Convert Obsidian Markdown syntax into Pixiv Novel special formatting tags ([b:], [i:], [[emphasismark:]], [chapter:], [newpage], [[rb:]], [[jumpuri:]]).",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "test": "node --test tests/converter.test.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "pixiv",
+    "novel",
+    "markdown"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "esbuild": "^0.20.0",
+    "obsidian": "^1.5.0",
+    "typescript": "^5.4.0"
+  }
+}
