@@ -4,14 +4,15 @@
 
 ## 支持的语法映射一览
 
-| Obsidian Markdown 写法 | 转换后的 Pixiv 小说官方语法 | 说明 |
+| Obsidian Markdown 写法 | 转换后的 Pixiv 小说输出 | 说明 |
 | :--- | :--- | :--- |
 | `**加粗**` / `__加粗__` / `<b>加粗</b>` | `[b:加粗]` | 官方粗体标签 |
 | `*斜体*` / `_斜体_` / `<i>斜体</i>` | `[i:斜体]` | 官方斜体标签（自动保护英文 `snake_case` 与网址内的 `_`） |
 | `***粗斜体***` / `**_粗斜体_**` | `[b:[i:粗斜体]]` | 粗体与斜体嵌套（同样支持 `**粗体含*斜体*嵌套**`） |
 | `==高亮==` / `《《着重》》` | `[[emphasismark:着重>・]]` | 官方着重号（可在设置中改为 `﹅`、`○` 或映射为粗体） |
 | `# 第一章 标题` / `## 标题` | `[chapter:第一章 标题]` | 生成 Pixiv 左侧章节目录；更深小节 `###` 默认转为 `[b:小节]` |
-| `---` / `***` 或 `<!-- newpage -->` | `[newpage]` | 官方换页标签（也可在设置中将 `---` 改为自定义场景分隔符 `　　＊　　＊　　＊`） |
+| `---` / `***` | `　　＊　　＊　　＊` | 默认转为视觉场景分隔符（避免把场景切换切成硬翻页；可在设置中改为 `[newpage]`） |
+| `<!-- newpage -->` / `%%newpage%%` | `[newpage]` | 显式硬翻页标签（在需要切分 Pixiv 独立页码处使用） |
 | `｜汉字《注音》` / `<ruby>汉<rt>han</rt></ruby>` | `[[rb:汉字 > 注音]]` | 官方注音（Ruby / 振假名）标签 |
 | `[标题](https://...)` | `[[jumpuri:标题 > https://...]]` | 外部网页或站内作品链接 |
 | `[跳至第3页](#page-3)` | `[jump:3]` | 小说内指定页码跳转 |
@@ -22,10 +23,9 @@
 
 ## 安装方法（开箱即用，无需编译）
 
-1. 解压压缩包，找到其中的 **`pixiv-novel-formatter`** 文件夹（内含编译好的 `main.js`、`manifest.json`、`styles.css`）。
-2. 将整个 `pixiv-novel-formatter` 文件夹复制到你的 Obsidian 仓库插件目录：
+1. 将本仓库（或压缩包中的 `pixiv-novel-formatter` 文件夹，内含 `main.js`、`manifest.json`、`styles.css`）复制到你的 Obsidian 仓库插件目录：
    `<你的Obsidian库>/.obsidian/plugins/pixiv-novel-formatter/`
-3. 打开 Obsidian → **设置（Settings）** → **第三方插件（Community plugins）** → 刷新并开启 **Pixiv Novel Formatter**。
+2. 打开 Obsidian → **设置（Settings）** → **第三方插件（Community plugins）** → 刷新并开启 **Pixiv Novel Formatter**。
 
 ## 使用方式
 
@@ -40,8 +40,6 @@
    - `Pixiv Novel Formatter: 将当前笔记全文原地转换为 Pixiv 小说语法`
 
 ## 二次开发与本地构建
-
-压缩包中的 `source/` 目录包含完整 TypeScript 源码与自动化测试：
 
 ```bash
 npm install
