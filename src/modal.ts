@@ -5,15 +5,14 @@ import { ConversionResult } from "./types";
 const PIXIV_CHAR_LIMIT = 300_000;
 
 export class PixivPreviewModal extends Modal {
-  private readonly result: ConversionResult;
-  private readonly sourceFile: TFile | null;
-  private readonly scopeLabel: string;
-
-  constructor(app: App, result: ConversionResult, sourceFile: TFile | null, scopeLabel: string) {
+  constructor(
+    app: App,
+    private readonly result: ConversionResult,
+    private readonly sourceFile: TFile | null,
+    private readonly scopeLabel: string,
+    private readonly isSelection: boolean,
+  ) {
     super(app);
-    this.result = result;
-    this.sourceFile = sourceFile;
-    this.scopeLabel = scopeLabel;
   }
 
   override onOpen(): void {
@@ -79,11 +78,17 @@ export class PixivPreviewModal extends Modal {
     const actionsEl = contentEl.createDiv({ cls: "pixiv-preview-actions" });
 
     if (this.sourceFile !== null) {
-      new ButtonComponent(actionsEl)
-        .setButtonText("导出为 .pixiv.txt 文件")
-        .onClick(async () => {
+      const exportButton = new ButtonComponent(actionsEl).setButtonText("导出为 .pixiv.txt 文件");
+      exportButton.onClick(async () => {
+        exportButton.setDisabled(true);
+        try {
           await this.exportToTxtFile(textarea.value);
-        });
+        } catch (error) {
+          new Notice(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          exportButton.setDisabled(false);
+        }
+      });
     }
 
     new ButtonComponent(actionsEl)
@@ -104,18 +109,113 @@ export class PixivPreviewModal extends Modal {
       this.sourceFile.parent && this.sourceFile.parent.path !== "/"
         ? `${this.sourceFile.parent.path}/`
         : "";
-    const targetPath = `${folderPrefix}${this.sourceFile.basename}.pixiv.txt`;
-    const existing = this.app.vault.getAbstractFileByPath(targetPath);
+    const stem = `${folderPrefix}${this.sourceFile.basename}`;
+    const targetPath = `${stem}.pixiv.txt`;
+    const { vault } = this.app;
+    let savedPath = targetPath;
 
-    if (existing instanceof TFile) {
-      await this.app.vault.modify(existing, content);
-    } else {
-      await this.app.vault.create(targetPath, content);
+    if (this.isSelection) {
+      savedPath = await this.createUniqueExport(`${stem}.selection`, content, 1);
+    } else if (!(await this.tryCreateExport(targetPath, content))) {
+      const existing = vault.getAbstractFileByPath(targetPath);
+      const original = existing instanceof TFile ? await vault.read(existing) : null;
+      const choice = await new Promise<ExportChoice>((resolve) => {
+        new PixivExportConflictModal(this.app, targetPath, existing instanceof TFile, resolve).open();
+      });
+      if (choice === "cancel") {
+        return;
+      }
+      if (choice === "save-as") {
+        savedPath = await this.createUniqueExport(stem, content, 2);
+      } else if (existing instanceof TFile) {
+        await vault.process(existing, (current) => {
+          if (
+            existing.path !== targetPath ||
+            vault.getAbstractFileByPath(targetPath) !== existing ||
+            current !== original
+          ) {
+            throw new Error("目标文件在确认期间已变更，请重新导出。");
+          }
+          return content;
+        });
+      }
     }
-    new Notice(`已导出至: ${targetPath}`);
+    new Notice(`已导出至: ${savedPath}`);
+  }
+
+  private async createUniqueExport(stem: string, content: string, firstIndex: number): Promise<string> {
+    for (let index = firstIndex; ; index++) {
+      const suffix = index === 1 ? "" : `-${index}`;
+      const path = `${stem}${suffix}.pixiv.txt`;
+      if (await this.tryCreateExport(path, content)) {
+        return path;
+      }
+    }
+  }
+
+  private async tryCreateExport(path: string, content: string): Promise<boolean> {
+    const { vault } = this.app;
+    const exists = () => vault.getAbstractFileByPath(path) !== null || vault.adapter.exists(path);
+    if (await exists()) {
+      return false;
+    }
+    try {
+      await vault.create(path, content);
+      return true;
+    } catch (error) {
+      // Another export may have claimed the path after the availability check.
+      if (await exists()) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   override onClose(): void {
     this.contentEl.empty();
+  }
+}
+
+type ExportChoice = "cancel" | "save-as" | "overwrite";
+
+class PixivExportConflictModal extends Modal {
+  private choice: ExportChoice = "cancel";
+
+  constructor(
+    app: App,
+    private readonly targetPath: string,
+    private readonly canOverwrite: boolean,
+    private readonly resolve: (choice: ExportChoice) => void,
+  ) {
+    super(app);
+  }
+
+  override onOpen(): void {
+    this.titleEl.textContent = "导出路径已存在";
+    this.contentEl.createEl("p", { text: this.targetPath });
+    const actionsEl = this.contentEl.createDiv({ cls: "pixiv-preview-actions" });
+
+    new ButtonComponent(actionsEl).setButtonText("取消").onClick(() => this.close());
+    if (this.canOverwrite) {
+      new ButtonComponent(actionsEl)
+        .setButtonText("确认覆盖")
+        .setWarning()
+        .onClick(() => {
+          this.choice = "overwrite";
+          this.close();
+        });
+    }
+    new ButtonComponent(actionsEl)
+      .setButtonText("另存为新文件")
+      .setCta()
+      .onClick(() => {
+        this.choice = "save-as";
+        this.close();
+      });
+  }
+
+  override onClose(): void {
+    this.contentEl.empty();
+    this.resolve(this.choice);
   }
 }

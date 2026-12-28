@@ -141,7 +141,7 @@ export default class PixivNovelFormatterPlugin extends Plugin {
     const sourceText = hasSelection ? editor.getSelection() : editor.getValue();
     const scopeLabel = hasSelection ? "当前选中内容" : file ? file.basename : "全文";
     const result = convertMarkdownToPixiv(sourceText, this.settings);
-    new PixivPreviewModal(this.app, result, file, scopeLabel).open();
+    new PixivPreviewModal(this.app, result, file, scopeLabel, hasSelection).open();
   }
 
   private async copyWithNotice(result: ConversionResult, scopeLabel: string): Promise<void> {
