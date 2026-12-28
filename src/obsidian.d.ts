@@ -8,6 +8,8 @@ declare module "obsidian" {
     adapter: DataAdapter;
     create(path: string, data: string): Promise<TFile>;
     modify(file: TFile, data: string): Promise<void>;
+    read(file: TFile): Promise<string>;
+    process(file: TFile, fn: (data: string) => string): Promise<string>;
     getAbstractFileByPath(path: string): TAbstractFile | null;
   }
 
@@ -92,6 +94,7 @@ declare module "obsidian" {
       name: string;
       version: string;
     };
+    onload(): Promise<void> | void;
     loadData(): Promise<unknown>;
     saveData(data: unknown): Promise<void>;
     addCommand(command: Command): Command;
@@ -169,23 +172,24 @@ declare module "obsidian" {
   }
 
   export class ButtonComponent {
+    constructor(containerEl: HTMLElement);
     setButtonText(name: string): this;
+    setDisabled(disabled: boolean): this;
     setCta(): this;
+    setWarning(): this;
     onClick(callback: (evt: MouseEvent) => unknown): this;
   }
 }
 
-declare global {
-  interface HTMLElement {
-    empty(): void;
-    setText(val: string | DocumentFragment): void;
-    appendText(val: string): void;
-    addClass(...classes: string[]): void;
-    createEl<K extends keyof HTMLElementTagNameMap>(
-      tag: K,
-      o?: import("obsidian").DomElementInfo | string,
-    ): HTMLElementTagNameMap[K];
-    createDiv(o?: import("obsidian").DomElementInfo | string): HTMLDivElement;
-    createSpan(o?: import("obsidian").DomElementInfo | string): HTMLSpanElement;
-  }
+interface HTMLElement {
+  empty(): void;
+  setText(val: string | DocumentFragment): void;
+  appendText(val: string): void;
+  addClass(...classes: string[]): void;
+  createEl<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    o?: import("obsidian").DomElementInfo | string,
+  ): HTMLElementTagNameMap[K];
+  createDiv(o?: import("obsidian").DomElementInfo | string): HTMLDivElement;
+  createSpan(o?: import("obsidian").DomElementInfo | string): HTMLSpanElement;
 }

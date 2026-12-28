@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
@@ -162,14 +163,16 @@ test("supports Chinese paragraph full-width indentation while skipping scene bre
   assert.equal(computePlainCharacterCount("[b:你好][i:世界][newpage]"), 4);
 });
 
-test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses scene-break by default", async () => {
+async function loadPlugin(vault = {}) {
   const registeredCommands = [];
   let ribbonRegistered = false;
   let settingTabRegistered = false;
   let editorMenuRegistered = false;
   let clipboardContent = "";
 
-  globalThis.navigator = {
+  const modals = [];
+  const notices = [];
+  const navigator = {
     clipboard: {
       async writeText(text) {
         clipboardContent = text;
@@ -209,15 +212,84 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses
     }
   }
 
+  class MockElement {
+    classList = { remove() {} };
+
+    constructor(modal) {
+      this.modal = modal;
+    }
+
+    empty() {}
+    addClass() {}
+    appendText() {}
+    addEventListener() {}
+
+    createDiv() {
+      return new MockElement(this.modal);
+    }
+
+    createSpan() {
+      return new MockElement(this.modal);
+    }
+
+    createEl(tag) {
+      const element = new MockElement(this.modal);
+      if (tag === "textarea") this.modal.textarea = element;
+      return element;
+    }
+  }
+
   class MockModal {
+    buttons = new Map();
+
     constructor(app) {
       this.app = app;
+      this.contentEl = new MockElement(this);
+      this.modalEl = new MockElement(this);
+      this.titleEl = new MockElement(this);
+    }
+
+    open() {
+      modals.push(this);
+      this.onOpen();
+    }
+
+    close() {
+      assert.equal(modals.pop(), this);
+      this.onClose();
+    }
+  }
+
+  class MockButton {
+    constructor(element) {
+      this.modal = element.modal;
+    }
+
+    setButtonText(label) {
+      this.modal.buttons.set(label, this);
+      return this;
+    }
+
+    setCta() { return this; }
+    setWarning() { return this; }
+
+    setDisabled(disabled) {
+      this.disabled = disabled;
+      return this;
+    }
+
+    onClick(callback) {
+      this.click = () => {
+        assert.equal(Boolean(this.disabled), false);
+        return callback();
+      };
+      return this;
     }
   }
 
   class MockNotice {
     constructor(msg) {
-      this.msg = msg;
+      notices.push(msg);
     }
   }
 
@@ -227,22 +299,21 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses
     Modal: MockModal,
     Notice: MockNotice,
     MarkdownView: class {},
-    TFile: class {},
+    TFile: MockFile,
     Setting: class {},
-    ButtonComponent: class {},
+    ButtonComponent: MockButton,
   };
 
   const mainJsPath = path.join(projectRoot, "main.js");
-  const fs = require("node:fs");
-  const code = fs.readFileSync(mainJsPath, "utf8");
+  const code = readFileSync(mainJsPath, "utf8");
 
   const mod = { exports: {} };
   const customRequire = (id) => {
     if (id === "obsidian") return mockObsidian;
     throw new Error(`Unexpected external dependency: ${id}`);
   };
-  const fn = new Function("require", "module", "exports", code);
-  fn(customRequire, mod, mod.exports);
+  const fn = new Function("require", "module", "exports", "navigator", code);
+  fn(customRequire, mod, mod.exports, navigator);
 
   const PluginClass = mod.exports.default ?? mod.exports;
   const mockApp = {
@@ -255,7 +326,7 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses
         return null;
       },
     },
-    vault: {},
+    vault,
   };
 
   const instance = new PluginClass(mockApp, {
@@ -265,18 +336,166 @@ test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses
   });
   await instance.onload();
 
+  return {
+    command: (id) => registeredCommands.find((command) => command.id === id),
+    registeredCommands,
+    modals,
+    notices,
+    clipboard: () => clipboardContent,
+    instance,
+    ribbonRegistered,
+    settingTabRegistered,
+    editorMenuRegistered,
+  };
+}
+
+test("bundled main.js loads cleanly in a simulated Obsidian CJS runtime and uses scene-break by default", async () => {
+  const runtime = await loadPlugin();
+  const { ribbonRegistered, settingTabRegistered, editorMenuRegistered, registeredCommands, instance } = runtime;
   assert.equal(ribbonRegistered, true);
   assert.equal(settingTabRegistered, true);
   assert.equal(editorMenuRegistered, true);
   assert.equal(registeredCommands.length, 5);
   assert.equal(instance.settings.hrMode, "scene-break");
 
-  const copyCmd = registeredCommands.find((c) => c.id === "copy-note-as-pixiv");
+  const copyCmd = runtime.command("copy-note-as-pixiv");
   await copyCmd.editorCallback({
     getValue: () => "**粗体** 与 *斜体* 与 ==着重==\n\n---\n\n下一幕",
   });
   assert.equal(
-    clipboardContent,
+    runtime.clipboard(),
     "[b:粗体] 与 [i:斜体] 与 [[emphasismark:着重>﹅]]\n\n　　＊　　＊　　＊\n\n下一幕",
   );
+});
+
+class MockFile {
+  constructor(filePath) {
+    this.path = filePath;
+    this.basename = path.posix.parse(filePath).name;
+    const folder = path.posix.dirname(filePath);
+    this.parent = { path: folder === "." ? "/" : folder };
+  }
+}
+
+class MockVault {
+  entries = new Map();
+  adapter = { exists: async (filePath) => this.entries.has(filePath) };
+
+  getAbstractFileByPath(filePath) {
+    return this.entries.get(filePath)?.file ?? null;
+  }
+
+  bytes(filePath) {
+    return this.entries.get(filePath)?.bytes;
+  }
+
+  async create(filePath, text) {
+    assert.equal(this.entries.has(filePath), false, filePath);
+    const file = new MockFile(filePath);
+    this.entries.set(filePath, { file, bytes: Buffer.from(text) });
+    return file;
+  }
+
+  async read(file) {
+    return this.bytes(file.path).toString("utf8");
+  }
+
+  async modify(file, text) {
+    this.entries.get(file.path).bytes = Buffer.from(text);
+  }
+
+  async process(file, transform) {
+    await this.modify(file, transform(await this.read(file)));
+  }
+}
+
+const clickExport = (modal) => modal.buttons.get("导出为 .pixiv.txt 文件").click();
+const clickChoice = (modal, label) => modal.buttons.get(label).click();
+
+test("the preview command isolates selection exports and protects hand-edited full exports", async () => {
+  const vault = new MockVault();
+  const selected = "**灯亮了。**";
+  const markdown = "# 第一章\n\n" + selected + "\n\n---\n\n<!-- newpage -->\n下一页。\n";
+  const source = await vault.create("小说/第一章.md", markdown);
+  const fullPath = "小说/第一章.pixiv.txt";
+  const runtime = await loadPlugin(vault);
+  const preview = (selection = "") => {
+    runtime.command("preview-pixiv-output").editorCallback({
+      somethingSelected: () => selection.length > 0,
+      getSelection: () => selection,
+      getValue: () => markdown,
+    }, { file: source });
+    return runtime.modals.at(-1);
+  };
+
+  const full = preview();
+  await clickExport(full);
+  assert.deepEqual(vault.bytes(fullPath), Buffer.from(
+    "[chapter:第一章]\n\n[b:灯亮了。]\n\n　　＊　　＊　　＊\n\n[newpage]\n下一页。",
+  ));
+  full.close();
+  const handEdited = Buffer.from(vault.bytes(fullPath).toString("utf8") + "\n手动修改 SENTINEL\n");
+  await vault.modify(vault.getAbstractFileByPath(fullPath), handEdited.toString("utf8"));
+
+  let excerpt = preview(selected);
+  assert.equal(excerpt.textarea.value, "[b:灯亮了。]");
+  const excerptText = "  [b:灯亮了。] 🐈\n\n";
+  excerpt.textarea.value = excerptText;
+  await clickExport(excerpt);
+  assert.deepEqual(vault.bytes(fullPath), handEdited, "selection export must preserve the complete draft");
+  assert.deepEqual(vault.bytes("小说/第一章.selection.pixiv.txt"), Buffer.from(excerptText));
+
+  excerpt.textarea.value = "  第二次导出\n";
+  await clickExport(excerpt);
+  assert.deepEqual(vault.bytes("小说/第一章.selection-2.pixiv.txt"), Buffer.from(excerpt.textarea.value));
+  assert.deepEqual(vault.bytes("小说/第一章.selection.pixiv.txt"), Buffer.from(excerptText));
+  await clickChoice(excerpt, "复制到剪贴板");
+  assert.equal(runtime.clipboard(), "  第二次导出\n");
+  assert.deepEqual(vault.bytes(fullPath), handEdited);
+  assert.deepEqual(vault.bytes(source.path), Buffer.from(markdown));
+
+  const editedFull = preview();
+  editedFull.textarea.value = "  预览里的全文编辑 🐈\n\n";
+  let pending = clickExport(editedFull);
+  await new Promise(setImmediate);
+  assert.deepEqual(vault.bytes(fullPath), handEdited, "prompting must leave the existing file intact");
+  clickChoice(runtime.modals.at(-1), "取消");
+  await pending;
+  assert.equal(runtime.modals.at(-1), editedFull);
+  assert.equal(editedFull.textarea.value, "  预览里的全文编辑 🐈\n\n");
+  assert.equal(vault.bytes("小说/第一章-2.pixiv.txt"), undefined);
+
+  pending = clickExport(editedFull);
+  await new Promise(setImmediate);
+  clickChoice(runtime.modals.at(-1), "另存为新文件");
+  await pending;
+  assert.deepEqual(vault.bytes("小说/第一章-2.pixiv.txt"), Buffer.from(editedFull.textarea.value));
+  assert.deepEqual(vault.bytes(fullPath), handEdited);
+
+  pending = clickExport(editedFull);
+  await new Promise(setImmediate);
+  const externalEdit = "确认期间保存的修改\n";
+  await vault.modify(vault.getAbstractFileByPath(fullPath), externalEdit);
+  clickChoice(runtime.modals.at(-1), "确认覆盖");
+  await pending;
+  assert.deepEqual(vault.bytes(fullPath), Buffer.from(externalEdit));
+  assert.match(runtime.notices.at(-1), /已变更/);
+
+  editedFull.textarea.value = "  明确确认覆盖的文字\n\n";
+  pending = clickExport(editedFull);
+  await new Promise(setImmediate);
+  clickChoice(runtime.modals.at(-1), "确认覆盖");
+  await pending;
+  assert.deepEqual(vault.bytes(fullPath), Buffer.from(editedFull.textarea.value));
+  assert.deepEqual(vault.bytes("小说/第一章-2.pixiv.txt"), Buffer.from("  预览里的全文编辑 🐈\n\n"));
+  assert.deepEqual(vault.bytes(source.path), Buffer.from(markdown));
+
+  excerpt = preview(selected);
+  assert.equal(runtime.command("copy-selection-as-pixiv").editorCheckCallback(false, {
+    somethingSelected: () => true,
+    getSelection: () => selected,
+  }), true);
+  assert.equal(runtime.clipboard(), excerpt.textarea.value);
+  assert.deepEqual(vault.bytes(fullPath), Buffer.from(editedFull.textarea.value));
+  assert.deepEqual(vault.bytes(source.path), Buffer.from(markdown));
 });
